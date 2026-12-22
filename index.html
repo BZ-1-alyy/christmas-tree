@@ -552,11 +552,24 @@ window.addEventListener('keydown', (e) => {
             catch (errGPU) { console.warn('GPU delegate failed, retry CPU', errGPU); return await mod.GestureRecognizer.createFromOptions(fileset, opts('CPU')); }
         }
 
-        function loadRecognizer() {
+        async function loadRecognizer() {
             if (mpPromise) return mpPromise;
             mpPromise = (async () => {
-                const mod = await import(MP_BASE + '/vision_bundle.mjs');
-                const fileset = await mod.FilesetResolver.forVisionTasks(MP_BASE + '/wasm');
+                const sources = [
+                    { bundle: './vision_bundle.mjs', wasm: '.' },
+                    { bundle: './mp/vision_bundle.mjs', wasm: './mp' },
+                    { bundle: MP_BASE + '/vision_bundle.mjs', wasm: MP_BASE + '/wasm' }
+                ];
+                let mod = null, fileset = null, lastErr = null;
+                for (const s of sources) {
+                    try {
+                        mod = await import(s.bundle);
+                        fileset = await mod.FilesetResolver.forVisionTasks(s.wasm);
+                        window.__mpSource = s.bundle;
+                        break;
+                    } catch (errSrc) { lastErr = errSrc; mod = null; fileset = null; }
+                }
+                if (!mod) throw lastErr || new Error('mp runtime load failed');
                 let rec = null;
                 try { rec = await makeRecognizer(mod, fileset, MP_MODEL_LOCAL); }
                 catch (errLocal) { console.warn('local model unavailable, fallback to CDN', errLocal); rec = await makeRecognizer(mod, fileset, MP_MODEL); }
